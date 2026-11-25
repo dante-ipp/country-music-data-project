@@ -13,10 +13,16 @@ type song_data = {
   track_number : int;
 }
 
+(** label data to write *)
+type label_data = {
+  name : string;
+  mbid : string;
+}
+
 (** album data to be collected from musicbrainz *)
 type album_data = {
   album_id : int;
-  labels : string list;
+  labels : label_data list;
   songs : song_data list;
 }
 

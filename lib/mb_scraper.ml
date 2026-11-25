@@ -13,9 +13,14 @@ type song_data = {
   track_number : int;
 }
 
+type label_data = {
+  name : string;
+  mbid : string;
+}
+
 type album_data = {
   album_id : int;
-  labels : string list;
+  labels : label_data list;
   songs : song_data list;
 }
 
@@ -59,7 +64,6 @@ let id_from_json json_str =
   let open Yojson.Basic.Util in 
   let root = Yojson.Basic.from_string json_str in
   
-  (* Convert to a list so we can check if it's empty safely *)
   let releases = root |> member "releases" |> to_list in
   match releases with
   | [] -> failwith "No results found on MusicBrainz for this query"
@@ -128,15 +132,17 @@ let parse_track track_json =
 let parse_album album_id json_str =
   let json = Yojson.Basic.from_string json_str in
   let open Yojson.Basic.Util in
-
-  let labels = 
-    json 
-    |> member "label-info" 
-    |> to_list
-    |> List.map ~f:(fun l -> 
-      l |> member "label" |> member "name" |> to_string |> String.strip
-    )
-  in
+  
+  let labels = json
+  |> member "label-info"
+  |> to_list
+  |> List.filter_map ~f:(fun l ->
+       match l |> member "label" with
+       | `Null -> None
+       | lbl ->
+           let name = lbl |> member "name" |> to_string |> String.strip in
+           let mbid = lbl |> member "id" |> to_string in
+           Some { name; mbid }) in
 
   let songs = json 
     |> member "media" 
@@ -212,8 +218,8 @@ let write_album_data db data =
     INSERT OR IGNORE INTO song_artist (song_id, artist_id) 
     SELECT ?, artist_id FROM album_artist WHERE album_id = ?" in
 
-  let label_insert_sql = "INSERT OR IGNORE INTO label (name) VALUES (?)" in
-  let label_select_sql = "SELECT id FROM label WHERE name = ?" in
+  let label_insert_sql = "INSERT OR IGNORE INTO label (name, mbid) VALUES (?, ?)" in
+  let label_select_sql = "SELECT id FROM label WHERE mbid = ? OR name = ? LIMIT 1" in
   let album_label_sql = "INSERT OR IGNORE INTO album_label (album_id, label_id) VALUES (?, ?)" in
 
   let song_stmt = prepare db song_sql in
@@ -245,29 +251,29 @@ let write_album_data db data =
 
     ) data.songs;
 
-    List.iter ~f:(fun label_name -> 
-      check_rc (bind lbl_ins_stmt 1 (Data.TEXT label_name));
-      
+    List.iter ~f:(fun lbl ->
+      check_rc (bind lbl_ins_stmt 1 (Data.TEXT lbl.name));
+      check_rc (bind lbl_ins_stmt 2 (Data.TEXT lbl.mbid));
       check_rc (step lbl_ins_stmt);
       check_rc (reset lbl_ins_stmt);
-      
-      check_rc (bind lbl_sel_stmt 1 (Data.TEXT label_name));
-      
+
+      check_rc (bind lbl_sel_stmt 1 (Data.TEXT lbl.mbid));
+      check_rc (bind lbl_sel_stmt 2 (Data.TEXT lbl.name));
+
       let label_id = match step lbl_sel_stmt with
-        | Rc.ROW -> 
+        | Rc.ROW ->
             let id = match column lbl_sel_stmt 0 with
               | Data.INT i -> i
-              | _ -> failwith "Label ID not an integer" 
+              | _ -> failwith "Label ID not an integer"
             in
             check_rc (reset lbl_sel_stmt);
             id
         | rc -> failwith (Rc.to_string rc)
       in
 
-      let a_id = Int64.of_int data.album_id in 
+      let a_id = Int64.of_int data.album_id in
       check_rc (bind alb_lbl_stmt 1 (Data.INT a_id));
       check_rc (bind alb_lbl_stmt 2 (Data.INT label_id));
-      
       check_rc (step alb_lbl_stmt);
       check_rc (reset alb_lbl_stmt);
     ) data.labels;
@@ -280,12 +286,12 @@ let write_album_data db data =
 
     check_rc (exec db "COMMIT TRANSACTION")
   with e -> 
-    ignore (exec db "ROLLBACK TRANSACTION");
     ignore (finalize song_stmt);
     ignore (finalize sa_stmt);
     ignore (finalize lbl_ins_stmt);
     ignore (finalize lbl_sel_stmt);
     ignore (finalize alb_lbl_stmt);
+    ignore (exec db "ROLLBACK TRANSACTION");
     raise e
 
 let set_album_scrape_status db ~album_id ~status =
