@@ -33,7 +33,7 @@ let rec get_with_retry ?(attempts=3) url =
   | Ok response -> 
       if response.code = 200 then Ok response.body 
       else if response.code = 503 && attempts > 1 then begin
-        printf "  [~] MusicBrainz busy (503). Retrying in 5 seconds... (%d attempts left)\n%!" (attempts - 1);
+        printf " [~] MusicBrainz busy (503). Retrying in 5 seconds... (%d attempts left)\n%!" (attempts - 1);
         Core_unix.sleep 5;
         get_with_retry ~attempts:(attempts - 1) url
       end
@@ -110,7 +110,7 @@ let get_known_labels db ~status =
       match step stmt with 
       | Rc.ROW ->
         let id = match column stmt 0 with Data.INT i -> (Int.of_int64_exn i) | _ -> 0 in 
-        let mbid = match column stmt 0 with Data.TEXT str -> str | _ -> "" in
+        let mbid = match column stmt 1 with Data.TEXT str -> str | _ -> "" in
         let label_data = { id; mbid; } in 
         helper (label_data :: acc)
       | Rc.DONE -> acc 

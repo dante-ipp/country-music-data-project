@@ -5,7 +5,7 @@ open Music_scaper_lib.Mb_scraper
 let db = Sqlite3.db_open "data/music_data.db"
 
 let () = 
-  let lst = get_known_album_data db ~status:2 in
+  let lst = get_known_album_data db ~status:0 in
   
   List.iter ~f:(fun album -> 
       match get_album_data album with

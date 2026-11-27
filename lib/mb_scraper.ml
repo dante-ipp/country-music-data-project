@@ -27,9 +27,8 @@ type album_data = {
 (* formats the query string to be used *)
 let make_query (a : known_album_data) = 
   let sanitize_lucene str =
-    String.filter str ~f:(fun c -> 
-    not (String.contains "():\"+-!~*?{}[]^\\" c)
-  ) in
+  String.map str ~f:(fun c ->
+      if String.contains "():\"+-!~*?{}[]^\\" c then ' ' else c) in
   
   let clean_title = sanitize_lucene a.album_name in
   
@@ -89,7 +88,7 @@ let rec get_with_retry ?(attempts=3) url =
   | Ok response -> 
       if response.code = 200 then Ok response.body 
       else if response.code = 503 && attempts > 1 then begin
-        printf "  [~] MusicBrainz busy (503). Retrying in 5 seconds... (%d attempts left)\n%!" (attempts - 1);
+        printf " [~] MusicBrainz busy (503). Retrying in 5 seconds... (%d attempts left)\n%!" (attempts - 1);
         Core_unix.sleep 5;
         get_with_retry ~attempts:(attempts - 1) url
       end
