@@ -1,0 +1,3 @@
+(library
+ (name analysis_lib)
+ (libraries base core owl sqlite3))
